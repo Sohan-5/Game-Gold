@@ -1,0 +1,147 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Spinverse • Afterglow</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 38%,#2d2154,#100f22 68%);color:#f8f6ff;font:15px system-ui;min-height:100dvh;text-align:center}header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:10px}header,footer{width:min(94%,940px);margin:auto;padding:16px 0;flex-wrap:wrap}header{border-bottom:1px solid #ffffff21}b{font:italic 900 24px system-ui;letter-spacing:-1px}small{color:#c0abfd;font:700 11px monospace;letter-spacing:2px}select,button{background:#221e3b;border:1px solid #ffffff33;color:inherit;border-radius:14px;padding:10px 14px;font:600 14px system-ui;cursor:pointer}button:hover,button:focus-visible{background:#5434ad}#next{background:#7141ef}canvas{width:min(96vw,65dvh,620px);height:auto;display:block;margin:auto;touch-action:none;cursor:crosshair}p{margin:6px auto;max-width:95%;line-height:1.45}#status{font-size:14px;color:#8ef8ed;min-height:20px}#stats{font:600 14px monospace;color:#ffdfa0;letter-spacing:1px}footer{justify-content:center;padding-top:10px}#tip{color:#e6deff} @media(max-width:610px){header,footer{justify-content:center;padding:9px 0}b{font-size:20px}button,select{padding:9px;font-size:13px}canvas{width:min(100vw,58dvh)}}
+</style>
+<header><div><b>Spinverse</b>　<small>AFTERGLOW</small></div><select id="level" aria-label="Arena"></select><div id="stats"></div></header>
+<canvas width="1000" height="1000" aria-label="Drag back from the turquoise puck and release to shoot"></canvas>
+<p id="tip"></p><p id="status" role="status"></p>
+<footer><a style="color:#bca3ff" href="arcade.html">Arcade</a><a style="color:#83f7e9" href="https://sohan-5.github.io/Game-Gold/">Gold · 1–12</a><button id="undo">↶ Undo</button><button id="reset">Restart</button><button id="export">Save run log</button><button id="next" hidden>Next arena →</button></footer>
+<script>
+// World units are pixels in the 500 unit dial. Angles in radians, positive clockwise.
+const pi=Math.PI, dist=Math.hypot, clamp=(n,a,b)=>Math.max(a,Math.min(n,b));
+const maps=[
+ ['Quarter Turn','Strike the gold rotor to turn the arena and open the green gate.',[-138,60],[130,-58],[[0,-214,0,-35],[0,35,0,214]],[[0,-35,0,35,1]],[[-115,-97,1]]],
+ ['Slipstream','Water slows the puck. Use the current to curl through the split.',[-164,-32],[134,90],[[-68,-210,-68,24],[58,-20,58,210]],[],[],[[0,0,97,26,-115]]],
+ ['Counterweight','Hit the numbered rotors in order. They spin in opposite directions.',[-148,4],[148,0],[[-55,-209,-55,-42],[-55,42,-55,209],[55,-209,55,-42],[55,42,55,209]], [[-55,-42,-55,42,1],[55,-42,55,42,2]],[[-127,97,1],[0,-137,-1]]],
+ ['Event Horizon','Enter the inner ring through its upper opening. Avoid the red rails.',[-160,32],[0,0],arc(101,-1.13,4.27),[[ -43,-91,43,-91,1]],[[136,64,-1]],[],[[-54,146,53,146],[-154,-68,-115,-106]]],
+ ['Binary Tide','Activate both rotors. Ride the current past the last red barrier.',[-150,-57],[144,6],[[-70,-205,-70,-12],[-70,66,-70,205],[65,-205,65,-74],[65,8,65,205]], [[-70,-12,-70,66,1],[65,-74,65,8,2]],[[-125,98,-1],[-2,128,1]],[[0,0,77,5,-90]],[[14,-146,49,-125],[106,90,164,90]]]
+].map(([name,tip,start,end,walls,gates,keys,water=[],lava=[]],i)=>({id:i+13,name,tip,start,end,walls,gates,keys,water,lava}));
+function arc(r,a,b){return Array.from({length:28},(_,i)=>[i,i+1].flatMap(j=>[r*Math.cos(a+(b-a)*j/28),r*Math.sin(a+(b-a)*j/28)]))}
+function init(m){return {x:m.start[0],y:m.start[1],a:0,k:0,vx:0,vy:0,w:0,age:0,turn:0,rolling:false,won:false,lost:false,wet:false}}
+function launch(s,dx,dy){
+ let d=dist(dx,dy);if(d<5||s.rolling||s.won||s.lost)return false;
+ let c=Math.cos(s.a),b=Math.sin(s.a),scale=Math.min(6,820/d);
+ s.vx=(dx*c+dy*b)*scale;s.vy=(dy*c-dx*b)*scale;
+ s.w=clamp((s.y*s.vx-s.x*s.vy)/95000,-1.4,1.4);s.age=s.turn=0;s.rolling=true;s.wet=false;return true
+}
+function rail(s,[x,y,X,Y],hot=false){
+ let dx=X-x,dy=Y-y,t=clamp(((s.x-x)*dx+(s.y-y)*dy)/(dx*dx+dy*dy),0,1);
+ let a=s.x-x-dx*t,b=s.y-y-dy*t,r=dist(a,b);
+ if(r>=16)return;if(hot){s.lost=true;return}
+ bounce(s,a/r,b/r,16-r)
+}
+function bounce(s,x,y,p){
+ s.x+=x*p;s.y+=y*p;let dot=s.vx*x+s.vy*y;
+ if(dot<0){s.vx-=1.68*dot*x;s.vy-=1.68*dot*y;s.w+=.000006*dot*(s.x*y-s.y*x)}
+}
+function step(m,s){
+ if(!s.rolling)return;
+ const dt=1/120;
+ s.age++;s.turn+=Math.abs(s.w)*dt;s.a+=s.w*dt;s.w*=.981;
+ let ax=145*Math.sin(s.a),ay=145*Math.cos(s.a),drag=.987;
+ for(let [x,y,r,u,v] of m.water)if(dist(x-s.x,y-s.y)<r){drag=.975;ax+=u;ay+=v;s.wet=true}
+ s.vx=(s.vx+ax*dt)*drag;s.vy=(s.vy+ay*dt)*drag;
+ s.x+=s.vx*dt;s.y+=s.vy*dt;
+ for(let wall of m.walls)rail(s,wall);
+ for(let wall of m.gates)if(s.k<wall[4])rail(s,wall);
+ for(let wall of m.lava)rail(s,wall,true);
+ let r=dist(s.x,s.y);if(r>203)bounce(s,-s.x/r,-s.y/r,r-203);
+ let key=m.keys[s.k];
+ if(key&&dist(key[0]-s.x,key[1]-s.y)<29){s.k++;s.w+=key[2]*3.58}
+ s.won=!s.lost&&s.k===m.keys.length&&dist(s.x-m.end[0],s.y-m.end[1])<28;
+ if(s.won||s.lost||s.age>=330||(s.age>45&&dist(s.vx,s.vy)<12&&Math.abs(s.w)<.12))s.rolling=false
+}
+
+</script><script>
+const el=id=>document.getElementById(id),cv=document.querySelector('canvas'),c=cv.getContext('2d'),pick=el('level');
+let m,s,moves,rot,log=[],historyList,drag,time,prev=0,carry=0,trail=[],run=0,attempts;
+const aqua='#52fff2',gold='#ffca66',lime='#a1ff79',violet='#bca3ff';
+function record(event,fields={}){log.push({event,run,level_name:m.name,level_id:m.id,moves,rotations:rot,attempts,time_sec:+((performance.now()-time)/1000).toFixed(2),...fields})}
+function sync(note){
+ el('stats').textContent='FLICKS '+moves+'  ·  ROTORS '+s.k+'/'+m.keys.length;
+ el('status').textContent=note||'Pull back from the cyan puck and release. Reach the green portal.';
+ el('next').hidden=!s.won;el('next').textContent=m.id===17?'Play again':'Next arena →'
+}
+function load(i){
+ if(m&&!s.won&&log.at(-1)?.event!=='level_restart')record('level_leave');
+ m=maps[i];pick.value=i;s=init(m);run++;moves=rot=attempts=0;time=performance.now();drag=null;trail=[];historyList=[];record('level_start');el('tip').textContent=m.tip;sync()
+}
+pick.innerHTML=maps.map((m,i)=>'<option value="'+i+'">'+m.id+'　'+m.name+'</option>').join('');
+pick.onchange=()=>load(+pick.value);el('next').onclick=()=>load((m.id-12)%maps.length);
+el('reset').onclick=()=>{record('level_restart');load(m.id-13)};
+el('undo').onclick=()=>{
+ if(!historyList.length||s.won)return;
+ ({s,moves,rot}=historyList.pop());trail=[];drag=null;record('undo');sync('Shot undone. Try a different angle.')
+};
+el('export').onclick=()=>{
+ let a=document.createElement('a');a.download='Spinverse-runs.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(log,null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+};
+function pos(e){let r=cv.getBoundingClientRect();return [(e.clientX-r.left)*500/r.width-250,(e.clientY-r.top)*500/r.height-250]}
+function world(x,y){return [x*Math.cos(s.a)-y*Math.sin(s.a),x*Math.sin(s.a)+y*Math.cos(s.a)]}
+cv.onpointerdown=e=>{
+ if(s.rolling||s.won||drag)return;
+ let [x,y]=pos(e),[a,b]=world(s.x,s.y);
+ if(dist(a-x,b-y)>32){sync('Start on the cyan puck. Pull away from your target.');return}
+ cv.setPointerCapture(e.pointerId);drag={x,y,dx:0,dy:0,id:e.pointerId}
+};
+cv.onpointermove=e=>{if(drag&&drag.id===e.pointerId){let [x,y]=pos(e);drag.dx=drag.x-x;drag.dy=drag.y-y}};
+cv.onpointercancel=()=>drag=null;
+cv.onpointerup=e=>{
+ if(!drag||drag.id!==e.pointerId)return;cv.onpointermove(e);
+ let last={s:{...s},moves,rot};
+ if(launch(s,drag.dx,drag.dy)){historyList.push(last);attempts++;moves++;trail=[];record('shot');sync('In motion…')}
+ drag=null
+};
+function tick(){
+ if(!s.rolling)return;
+ let k=s.k;step(m,s);
+ if(k!==s.k)record('rotor',{number:s.k});
+ trail.push([s.x,s.y]);if(trail.length>22)trail.shift();
+ if(s.rolling)return;
+ if(s.turn>=pi/6)rot++;
+ record('settled',{water:s.wet,turn_deg:Math.round(s.turn*180/pi)});
+ if(s.lost){record('rail_hit');s=init(m);trail=[];sync('Red rail! Back at the start. Undo restores your last position.')}
+ else if(s.won){record('level_complete',{exit_id:'green'});sync((m.id===17?'Afterglow complete':'Portal reached')+' • '+moves+' flicks · '+rot+' rotations')}
+ else sync(k!==s.k?'Rotor engaged.':s.k===m.keys.length?'Portal open. Aim for green.':'Aim for gold rotor '+(s.k+1)+'.')
+}
+function line(x,y,X,Y,w,color){c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.stroke()}
+function dot(x,y,r,fill,edge,w=2){c.beginPath();c.arc(x,y,r,0,pi*2);if(fill){c.fillStyle=fill;c.fill()}if(edge){c.strokeStyle=edge;c.lineWidth=w;c.stroke()}}
+function label(x,y,t,col,size=14){c.fillStyle=col;c.font='bold '+size+'px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillText(t,x,y)}
+function paint(t){
+ c.setTransform(2,0,0,2,500,500);c.clearRect(-250,-250,500,500);c.lineCap='round';
+ c.save();c.rotate(s.a);
+ let g=c.createRadialGradient(-50,-70,0,0,0,230);g.addColorStop(0,'#332962');g.addColorStop(1,'#141229');
+ c.shadowColor='#8c55ff';c.shadowBlur=32;dot(0,0,218,g,'#935fff',6);c.shadowBlur=0;dot(0,0,213,null,'#dbc8ff',1.4);
+ for(let i=0;i<100;i++){c.rotate(pi/50);line(0,225,0,i%5?228:235,i%5?1:2,i%5?'#8872b0':'#d9c6ff')}
+ for(let r of [55,110,165])dot(0,0,r,null,'#ffffff12',1);
+ for(let [x,y,r,u,v] of m.water){
+  dot(x,y,r,'#2daaf44a','#64cbff',1.5);c.save();c.translate(x,y);c.rotate(Math.atan2(v,u));
+  for(let j=-2;j<=2;j++)for(let i=0;i<4;i++){
+   let a=((t/19+i*42+j*19+1000)%168)-84,b=j*22;
+   if(dist(a,b)<r-10){line(a-5,b-4,a,b,2,'#79dcff99');line(a-5,b+4,a,b,2,'#79dcff99')}
+  }c.restore()
+ }
+ let [x,y]=m.end,open=s.k===m.keys.length;
+ dot(x,y,28,open?'#67f28b44':'#252044',open?lime:'#81779e',3);
+ dot(x,y,18+Math.sin(t/260)*3,null,open?lime:'#84739b');
+ label(x,y,open?'◎':'×',open?lime:'#a99ac2',22);
+ for(let [x,y,X,Y,n] of m.gates)if(n>s.k){c.setLineDash([5,6]);line(x,y,X,Y,7,gold);c.setLineDash([])}
+ for(let w of m.walls){line(...w,11,'#7662b9');line(...w,6,'#efeaff')}
+ for(let w of m.lava){line(...w,13,'#bd2356');line(...w,6,'#ff7983')}
+ m.keys.forEach(([x,y,d],i)=>{
+  c.save();c.translate(x,y);c.rotate(-s.a);
+  let col=i<s.k?lime:i===s.k?gold:'#8a7799';
+  dot(0,0,20,'#231830',col,2);label(0,0,i<s.k?'✓':i+1,col,16);label(0,-30,d>0?'↻':'↺',col,19);c.restore()
+ });
+ if(s.rolling)trail.forEach(([x,y],i)=>dot(x,y,i*.39,'#63ffeb3a'));
+ c.shadowBlur=22;c.shadowColor=aqua;dot(s.x,s.y,11,aqua,'#efffff',1.4);c.shadowBlur=0;dot(s.x-2,s.y-2,5,'#ecfffe');c.restore();
+ if(drag){
+  let [x,y]=world(s.x,s.y),n=dist(drag.dx,drag.dy)||1,f=Math.min(1,137/n);
+  line(x,y,x-drag.dx*f,y-drag.dy*f,2,'#ffffff66');
+  let copy={...s};if(launch(copy,drag.dx,drag.dy))for(let i=0;i<55&&copy.rolling;i++){step(m,copy);if(i%5===0)dot(...world(copy.x,copy.y),2.7,aqua)}
+ }
+}
+function frame(t){carry+=Math.min(100,t-prev);prev=t;while(carry>=1000/120){tick();carry-=1000/120}paint(t);requestAnimationFrame(frame)}
+load(0);requestAnimationFrame(frame)
+
+</script></html>
